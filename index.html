@@ -1,0 +1,187 @@
+
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>相片滾筒 3D</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;color:#fff;font-family:-apple-system,"PingFang HK","Microsoft JhengHei",sans-serif}
+body{background:radial-gradient(ellipse at 50% 38%,#26264a 0%,#0e0e20 60%,#050509 100%)}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:pointer}
+.nav{position:fixed;top:50%;width:48px;height:48px;margin-top:-24px;border-radius:50%;border:1px solid rgba(255,255,255,.5);background:rgba(0,0,0,.45);color:#fff;font-size:22px;z-index:5;display:flex;align-items:center;justify-content:center}
+.nav:active{transform:scale(.94)}
+#prev{left:10px}#next{right:10px}
+#info{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));text-align:center;font-size:14px;color:#d8d8e8;text-shadow:0 1px 3px #000;z-index:5;padding:0 70px;pointer-events:none}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"}}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button class="nav" id="prev" aria-label="上一張">◀</button>
+<button class="nav" id="next" aria-label="下一張">▶</button>
+<div id="info">載入中…</div>
+<script type="module">
+import * as THREE from 'three';
+(function(){
+var N=40,COLS=40,START=101,DIR='photos/',DELTA=Math.PI*2/COLS;
+var PW=2.4,PH=1.8,BH=.45,R=COLS*PW/(Math.PI*2),HALF=PH/2+BH;
+var canvas=document.getElementById('c'),info=document.getElementById('info');
+var renderer;
+try{renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:true,alpha:true});}
+catch(e){info.textContent='你嘅瀏覽器唔支援 WebGL，未能顯示 3D 滾筒';return;}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+var scene=new THREE.Scene();
+var camera=new THREE.PerspectiveCamera(38,1,.1,300);
+scene.add(new THREE.AmbientLight(0xffffff,1.1));
+var dl=new THREE.DirectionalLight(0xffffff,2.6);dl.position.set(6,12,22);scene.add(dl);
+
+var drum=new THREE.Group();scene.add(drum);
+function mod(a,n){return((a%n)+n)%n;}
+var mats=[],panels=[],tex=[],bandMats=[];
+function tileTex(top,label){
+  var c=document.createElement('canvas');c.width=256;c.height=48;var x=c.getContext('2d');
+  x.fillStyle='#0a0a0c';x.fillRect(0,0,256,48);
+  x.fillStyle='#e8e0c8';
+  for(var j=0;j<4;j++){var hx=32+j*64,hy=top?14:34;
+    x.beginPath();if(x.roundRect)x.roundRect(hx-10,hy-6.5,20,13,3);else x.rect(hx-10,hy-6.5,20,13);x.fill();}
+  if(label){x.fillStyle='#f0a030';x.font='bold 13px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('\u25B6 '+label,128,13);}
+  else{x.fillStyle='#2a2a2e';x.fillRect(0,32,256,1);}
+  var t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+}
+var topTile=tileTex(true,null),len=DELTA*.94,i;
+var base=new THREE.Mesh(new THREE.CylinderGeometry(R-.01,R-.01,PH,160,1,true),new THREE.MeshBasicMaterial({color:0x050506,side:THREE.DoubleSide}));
+drum.add(base);
+for(i=0;i<N;i++){
+  var geo=new THREE.CylinderGeometry(R,R,PH,8,1,true,i*DELTA-len/2,len);
+  var mat=new THREE.MeshBasicMaterial({color:0x2a2a38,side:THREE.DoubleSide});
+  var m=new THREE.Mesh(geo,mat);m.userData.i=i;
+  drum.add(m);mats.push(mat);panels.push(m);tex.push(null);
+  var bg=new THREE.CylinderGeometry(R+.005,R+.005,BH,8,1,true,i*DELTA-DELTA/2,DELTA);
+  var mt=new THREE.MeshBasicMaterial({map:topTile,side:THREE.DoubleSide}),mb=new THREE.MeshBasicMaterial({map:tileTex(false,String(START+i)),side:THREE.DoubleSide});
+  var bt=new THREE.Mesh(bg,mt),bb=new THREE.Mesh(bg,mb);
+  bt.position.y=PH/2+BH/2;bb.position.y=-(PH/2+BH/2);
+  drum.add(bt);drum.add(bb);bandMats.push(mt,mb);
+}
+var rim=new THREE.MeshPhongMaterial({color:0x9a9aa6,shininess:100,specular:0xffffff});
+[HALF+.04,-(HALF+.04)].forEach(function(y){
+  var t=new THREE.Mesh(new THREE.TorusGeometry(R+.02,.07,12,160),rim);
+  t.rotation.x=Math.PI/2;t.position.y=y;drum.add(t);
+});
+var gc=document.createElement('canvas');gc.width=gc.height=256;
+var gx=gc.getContext('2d'),gg=gx.createRadialGradient(128,128,0,128,128,128);
+gg.addColorStop(0,'rgba(255,255,255,.35)');gg.addColorStop(1,'rgba(255,255,255,0)');gx.fillStyle=gg;gx.fillRect(0,0,256,256);
+var floor=new THREE.Mesh(new THREE.CircleGeometry(R*1.7,64),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(gc),transparent:true,depthWrite:false}));
+floor.rotation.x=-Math.PI/2;floor.position.y=-HALF-.6;scene.add(floor);
+
+/* 狀態 */
+var pc=0,held=false,timer=0,raf=0,last=0,moved=false;
+var rot=0,tgtRot=0,camD=20,camY=0,camE=1.8,tD=20,tY=0,tE=1.8,dAuto=20,dHold=8;
+if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)held=true;
+function col(){return mod(pc,COLS);}
+
+function dims(){
+  var asp=window.innerWidth/window.innerHeight,t=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+  camera.aspect=asp;camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight,false);
+  dHold=Math.max((PW/.72)/(2*t*asp),(2*HALF/.85)/(2*t));
+  dAuto=Math.max(5*PW/(2*t*asp),2*HALF*2.6/(2*t),8);
+}
+function placeholder(i){
+  var c=document.createElement('canvas');c.width=256;c.height=192;var x=c.getContext('2d');
+  x.fillStyle='#22222e';x.fillRect(0,0,256,192);x.fillStyle='#888';x.font='bold 36px sans-serif';x.textAlign='center';x.textBaseline='middle';
+  x.fillText((START+i)+'.jpg',128,96);var t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
+}
+var loading={};
+function loadTex(i){
+  if(tex[i]||loading[i])return;loading[i]=true;
+  new THREE.TextureLoader().load(DIR+(START+i)+'.jpg',function(t){
+    t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
+    loading[i]=false;tex[i]=t;mats[i].map=t;mats[i].color.setScalar(1);mats[i].needsUpdate=true;kick();
+  },undefined,function(){
+    loading[i]=false;var t=placeholder(i);tex[i]=t;mats[i].map=t;mats[i].needsUpdate=true;kick();
+  });
+}
+function freeTex(i){
+  if(!tex[i])return;tex[i].dispose();tex[i]=null;mats[i].map=null;mats[i].needsUpdate=true;
+}
+function update(){
+  var c=col(),k;
+  for(k=0;k<N;k++){
+    var a=Math.abs(k-c),d=Math.min(a,COLS-a);
+    if(d<=9)loadTex(k);else if(d>14)freeTex(k);
+  }
+  var f=c;
+  info.textContent='第 '+(f+1)+' / '+N+' 張 · '+(START+f)+'.jpg · '+(held?'已停低（點相繼續）':'自動播放（點相停低）');
+}
+function shade(){
+  for(var k=0;k<N;k++){
+    var th=k*DELTA+drum.rotation.y,f=Math.cos(th),b=f>0?.3+.7*Math.pow(f,1.2):.22;
+    if(mats[k].map)mats[k].color.setScalar(b);else mats[k].color.setScalar(b*.2);
+    bandMats[2*k].color.setScalar(b);bandMats[2*k+1].color.setScalar(b);
+  }
+}
+function stepAnim(dt){
+  var k=1-Math.exp(-dt*5);
+  rot+=(tgtRot-rot)*k;camD+=(tD-camD)*k;camY+=(tY-camY)*k;camE+=(tE-camE)*k;
+  drum.rotation.y=-rot*DELTA;
+  camera.position.set(0,camY+camE,R+camD);camera.lookAt(0,camY,R);
+  return Math.abs(tgtRot-rot)<.002&&Math.abs(tD-camD)<.01&&Math.abs(tY-camY)<.005&&Math.abs(tE-camE)<.01;
+}
+function frame(t){
+  raf=0;var dt=Math.min(.05,(t-last)/1000);last=t;
+  var done=stepAnim(dt);shade();renderer.render(scene,camera);
+  if(!done)raf=requestAnimationFrame(frame);
+  else if(moved){moved=false;schedule();}
+}
+function kick(){if(!raf){last=performance.now();raf=requestAnimationFrame(frame);}}
+function schedule(){
+  clearTimeout(timer);
+  if(!held&&!document.hidden)timer=setTimeout(function(){next();retarget();},5000);
+}
+function next(){pc++;}
+function prev(){pc--;}
+function retarget(){
+  tgtRot=pc;tD=held?dHold:dAuto;tY=0;tE=held?.2:1.8;
+  moved=true;update();kick();
+}
+function manual(fn){held=true;clearTimeout(timer);fn();retarget();}
+function onPhoto(k){
+  var c=k;
+  clearTimeout(timer);
+  if(c===col()){held=!held;}
+  else{pc+=mod(c-col()+COLS/2,COLS)-COLS/2;held=true;}
+  retarget();
+}
+/* 互動 */
+var ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),down=null;
+canvas.addEventListener('pointerdown',function(e){down={x:e.clientX,y:e.clientY};});
+canvas.addEventListener('pointerup',function(e){
+  if(!down)return;var dx=e.clientX-down.x,dy=e.clientY-down.y;down=null;
+  if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)){manual(dx>0?prev:next);return;}
+  if(Math.abs(dx)<8&&Math.abs(dy)<8){
+    ndc.set(e.clientX/window.innerWidth*2-1,-(e.clientY/window.innerHeight)*2+1);
+    ray.setFromCamera(ndc,camera);
+    var hit=ray.intersectObjects(panels,false)[0];
+    if(hit)onPhoto(hit.object.userData.i);
+  }
+});
+document.getElementById('prev').addEventListener('click',function(){manual(prev);});
+document.getElementById('next').addEventListener('click',function(){manual(next);});
+document.addEventListener('keydown',function(e){
+  if(e.key==='ArrowLeft')manual(prev);
+  else if(e.key==='ArrowRight')manual(next);
+  else if(e.key===' '){e.preventDefault();onPhoto(col());}
+});
+document.addEventListener('visibilitychange',function(){if(document.hidden)clearTimeout(timer);else if(!raf)schedule();});
+window.addEventListener('resize',function(){dims();tD=held?dHold:dAuto;kick();});
+
+dims();camD=tD=dAuto;camY=tY=0;
+update();retarget();
+})();
+</script>
+</body>
+</html>
